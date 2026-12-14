@@ -1,0 +1,13 @@
+{
+  "name": "quickcart-express-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "install:all": "npm --prefix backend install && npm --prefix frontend install",
+    "build:azure": "npm --prefix backend install && npm --prefix backend run build && npm --prefix frontend install && npm --prefix frontend run build",
+    "start": "node backend/dist/server.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">QuickCart Express</string>
+    <string name="title_activity_main">QuickCart Express</string>
+    <string name="package_name">com.quickcart.delivery</string>
+    <string name="custom_url_scheme">com.quickcart.delivery</string>
+</resources>

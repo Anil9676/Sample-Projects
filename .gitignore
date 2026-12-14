@@ -1,26 +1,30 @@
-# Angular specific
-/dist/
-/out-tsc/
-/tmp/
-/coverage/
-/e2e/test-output/
-/.angular/
+# Dependencies & Build Outputs
+node_modules/
+dist/
+out-tsc/
+coverage/
+tmp/
 .angular/
-
-# Node modules and dependency files
-/node_modules/
-
-# Environment files
-/.env
-
-# Angular CLI and build artefacts
-/.angular-cli.json
-/.ng/
-
-# TypeScript cache
+.ng/
 *.tsbuildinfo
 
-# Logs
+# Environment & Local Databases
+.env
+.env.local
+backend/data/*.sqlite
+backend/data/*.sqlite.tmp
+
+# Native Mobile Generated Build Artifacts
+mobile-app/android/.gradle/
+mobile-app/android/build/
+mobile-app/android/app/build/
+mobile-app/android/local.properties
+mobile-app/ios/Pods/
+mobile-app/ios/App/build/
+
+# Logs & OS Files
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+.DS_Store
+Thumbs.db
