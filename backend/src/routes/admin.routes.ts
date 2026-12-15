@@ -155,6 +155,13 @@ export function createAdminRouter(
       summary: {
         ...totals,
         grossRevenue: round2(gross),
+        itemsRevenue: round2(Number(totals.itemsRevenue || 0)),
+        deliveryFeesCollected: round2(Number(totals.deliveryFeesCollected || 0)),
+        platformFeesCollected: round2(Number(totals.platformFeesCollected || 0)),
+        totalShopPayouts: round2(Number(totals.totalShopPayouts || 0)),
+        totalCommissionEarned: round2(Number(totals.totalCommissionEarned || 0)),
+        totalRiderPayouts: round2(Number(totals.totalRiderPayouts || 0)),
+        totalGatewayFees: round2(Number(totals.totalGatewayFees || 0)),
         totalNetProfit: round2(net),
         averageProfitPerOrder: count > 0 ? round2(net / count) : 0,
         profitMarginPercent: gross > 0 ? round2((net / gross) * 100) : 0,

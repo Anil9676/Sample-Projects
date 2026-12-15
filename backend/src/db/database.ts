@@ -334,10 +334,25 @@ export class AppDatabase {
       return;
     }
     fs.mkdirSync(path.dirname(this.dbPath), { recursive: true });
-    const data = this.db.export();
+    const buffer = Buffer.from(this.db.export());
     const tmpPath = `${this.dbPath}.tmp`;
-    fs.writeFileSync(tmpPath, Buffer.from(data));
-    fs.renameSync(tmpPath, this.dbPath);
+    try {
+      fs.writeFileSync(tmpPath, buffer);
+      fs.renameSync(tmpPath, this.dbPath);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'EPERM' || code === 'EBUSY' || code === 'EACCES') {
+        // Fallback when Windows Defender / OneDrive holds a brief lock during renameSync
+        fs.writeFileSync(this.dbPath, buffer);
+        try {
+          if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+        } catch {
+          // Ignore temp cleanup failure
+        }
+      } else {
+        throw err;
+      }
+    }
   }
 
   close(): void {
