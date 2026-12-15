@@ -389,7 +389,7 @@ export class AuthModalComponent {
       next: () => {
         this.busy.set(false);
         this.store.closeAuth();
-        this.store.refreshMyOrders();
+        this.store.onAuthenticated();
       },
       error: (err) => {
         this.busy.set(false);
@@ -416,7 +416,7 @@ export class AuthModalComponent {
       next: () => {
         this.busy.set(false);
         this.store.closeAuth();
-        this.store.refreshMyOrders();
+        this.store.onAuthenticated();
       },
       error: (err) => {
         this.busy.set(false);
@@ -446,7 +446,7 @@ export class AuthModalComponent {
         next: () => {
           this.busy.set(false);
           this.store.closeAuth();
-          this.store.refreshMyOrders();
+          this.store.onAuthenticated();
         },
         error: (err) => {
           this.busy.set(false);

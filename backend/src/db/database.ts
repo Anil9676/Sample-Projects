@@ -182,11 +182,93 @@ export class AppDatabase {
         created_at TEXT NOT NULL DEFAULT (datetime('now'))
       );
 
+      CREATE TABLE IF NOT EXISTS user_addresses (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        label TEXT NOT NULL DEFAULT 'Home',
+        address_line TEXT NOT NULL,
+        landmark TEXT DEFAULT '',
+        area_id INTEGER NOT NULL REFERENCES areas(id),
+        lat REAL,
+        lng REAL,
+        is_default INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+
+      CREATE TABLE IF NOT EXISTS coupons (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        code TEXT NOT NULL UNIQUE,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL,
+        discount_type TEXT NOT NULL CHECK (discount_type IN ('FLAT', 'PERCENT', 'FREE_DELIVERY')),
+        discount_value REAL NOT NULL,
+        max_discount REAL DEFAULT 0,
+        min_order_amount REAL NOT NULL DEFAULT 0,
+        is_active INTEGER NOT NULL DEFAULT 1
+      );
+
+      CREATE TABLE IF NOT EXISTS riders (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        phone TEXT NOT NULL UNIQUE,
+        vehicle_number TEXT NOT NULL,
+        rating REAL NOT NULL DEFAULT 4.8,
+        area_id INTEGER NOT NULL REFERENCES areas(id),
+        status TEXT NOT NULL DEFAULT 'AVAILABLE' CHECK (status IN ('AVAILABLE', 'BUSY', 'OFFLINE')),
+        current_lat REAL NOT NULL,
+        current_lng REAL NOT NULL
+      );
+
       CREATE INDEX IF NOT EXISTS idx_shops_area ON shops(area_id);
       CREATE INDEX IF NOT EXISTS idx_products_shop ON products(shop_id);
       CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id);
       CREATE INDEX IF NOT EXISTS idx_orders_created ON orders(created_at);
+      CREATE INDEX IF NOT EXISTS idx_addresses_user ON user_addresses(user_id);
     `);
+
+    this.runMigrations();
+  }
+
+  private ensureColumn(table: string, column: string, definition: string): void {
+    const cols = this.queryAll<{ name: string }>(`PRAGMA table_info(${table})`);
+    if (!cols.some((c) => c.name === column)) {
+      this.db.run(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition};`);
+    }
+  }
+
+  private runMigrations(): void {
+    this.ensureColumn('areas', 'center_lat', 'REAL NOT NULL DEFAULT 12.9716');
+    this.ensureColumn('areas', 'center_lng', 'REAL NOT NULL DEFAULT 77.6412');
+    this.ensureColumn('areas', 'surge_note', "TEXT NOT NULL DEFAULT ''");
+
+    this.ensureColumn('shops', 'lat', 'REAL NOT NULL DEFAULT 12.9716');
+    this.ensureColumn('shops', 'lng', 'REAL NOT NULL DEFAULT 77.6412');
+    this.ensureColumn('shops', 'badge', "TEXT NOT NULL DEFAULT 'Express Partner'");
+
+    this.ensureColumn('products', 'sku_group', "TEXT NOT NULL DEFAULT ''");
+    this.ensureColumn('products', 'brand', "TEXT NOT NULL DEFAULT 'Farm Fresh'");
+    this.ensureColumn('products', 'description', "TEXT NOT NULL DEFAULT ''");
+    this.ensureColumn('products', 'shelf_life', "TEXT NOT NULL DEFAULT '2-3 days'");
+    this.ensureColumn('products', 'badge', "TEXT NOT NULL DEFAULT ''");
+    this.ensureColumn('products', 'is_bestseller', 'INTEGER NOT NULL DEFAULT 0');
+
+    this.ensureColumn('orders', 'sub_status', "TEXT NOT NULL DEFAULT 'CONFIRMED'");
+    this.ensureColumn('orders', 'delivery_mode', "TEXT NOT NULL DEFAULT 'EXPRESS'");
+    this.ensureColumn('orders', 'delivery_slot', "TEXT NOT NULL DEFAULT 'Express 10-12 mins'");
+    this.ensureColumn('orders', 'delivery_instructions', "TEXT NOT NULL DEFAULT ''");
+    this.ensureColumn('orders', 'rider_tip', 'REAL NOT NULL DEFAULT 0');
+    this.ensureColumn('orders', 'coupon_code', 'TEXT');
+    this.ensureColumn('orders', 'discount_amount', 'REAL NOT NULL DEFAULT 0');
+    this.ensureColumn('orders', 'rider_id', 'INTEGER');
+    this.ensureColumn('orders', 'rider_progress', 'INTEGER NOT NULL DEFAULT 10');
+    this.ensureColumn('orders', 'rider_lat', 'REAL');
+    this.ensureColumn('orders', 'rider_lng', 'REAL');
+    this.ensureColumn('orders', 'shop_lat', 'REAL');
+    this.ensureColumn('orders', 'shop_lng', 'REAL');
+    this.ensureColumn('orders', 'dest_lat', 'REAL');
+    this.ensureColumn('orders', 'dest_lng', 'REAL');
+    this.ensureColumn('orders', 'delivery_otp', "TEXT NOT NULL DEFAULT '4821'");
+    this.ensureColumn('orders', 'auto_progress', 'INTEGER NOT NULL DEFAULT 1');
   }
 
   queryAll<T extends Record<string, unknown>>(sql: string, params: SqlParam[] = []): T[] {

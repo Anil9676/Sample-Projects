@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240">
+  <rect width="240" height="240" fill="#ffffff"/>
+  <ellipse cx="120" cy="198" rx="68" ry="12" fill="#e2e8f0"/>
+  <path d="M68 54 H172 L182 184 Q182 194 170 194 H70 Q58 194 58 184 Z" fill="#fef3c7" stroke="#d97706" stroke-width="3"/>
+  <rect x="74" y="84" width="92" height="62" rx="10" fill="#b45309"/>
+  <text x="120" y="116" text-anchor="middle" fill="#fef3c7" font-family="sans-serif" font-size="16" font-weight="bold">CHAKKI</text>
+  <text x="120" y="136" text-anchor="middle" fill="#fde68a" font-family="sans-serif" font-size="15" font-weight="bold">ATTA</text>
+</svg>

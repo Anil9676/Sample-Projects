@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240">
+  <rect width="240" height="240" fill="#ffffff"/>
+  <ellipse cx="120" cy="196" rx="64" ry="12" fill="#e2e8f0"/>
+  <rect x="68" y="52" width="104" height="138" rx="14" fill="#dc2626"/>
+  <rect x="80" y="84" width="80" height="62" rx="10" fill="#fef2f2"/>
+  <path d="M104 106 Q120 88 136 106 Q120 124 104 106 Z" fill="#16a34a"/>
+  <text x="120" y="138" text-anchor="middle" fill="#991b1b" font-family="sans-serif" font-size="15" font-weight="bold">ASSAM TEA</text>
+</svg>

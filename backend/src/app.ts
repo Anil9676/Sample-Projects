@@ -7,14 +7,27 @@ import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
 import { config } from './config.js';
 import type { AppDatabase } from './db/database.js';
+import { RealtimeBroker } from './realtime/broker.js';
+import { RealtimeOrderSimulator } from './realtime/simulator.js';
+import { createAddressesRouter } from './routes/addresses.routes.js';
 import { createAdminRouter } from './routes/admin.routes.js';
 import { createAuthRouter } from './routes/auth.routes.js';
 import { createCallOrdersRouter } from './routes/callOrders.routes.js';
 import { createCatalogRouter } from './routes/catalog.routes.js';
-import { createOrdersRouter } from './routes/orders.routes.js';
+import { buildCustomerOrderDto, createOrdersRouter } from './routes/orders.routes.js';
+import { createPaymentsRouter } from './routes/payments.routes.js';
+import { createRealtimeRouter } from './routes/realtime.routes.js';
 
-export function createApp(db: AppDatabase): Express {
+export interface AppRuntime {
+  app: Express;
+  broker: RealtimeBroker;
+  simulator: RealtimeOrderSimulator;
+}
+
+export function createAppWithRealtime(db: AppDatabase): AppRuntime {
   const app = express();
+  const broker = new RealtimeBroker();
+  const simulator = new RealtimeOrderSimulator(db, broker, buildCustomerOrderDto);
 
   app.set('trust proxy', 1);
 
@@ -28,7 +41,7 @@ export function createApp(db: AppDatabase): Express {
           scriptSrcAttr: ["'unsafe-inline'"],
           styleSrc: ["'self'", "'unsafe-inline'"],
           imgSrc: ["'self'", 'data:', 'blob:'],
-          connectSrc: ["'self'", ...config.allowedOrigins],
+          connectSrc: ["'self'", ...config.allowedOrigins, 'https://api.razorpay.com'],
         },
       },
     })
@@ -50,7 +63,7 @@ export function createApp(db: AppDatabase): Express {
   app.use(
     rateLimit({
       windowMs: 15 * 60 * 1000,
-      max: config.nodeEnv === 'test' ? 1000 : 400,
+      max: config.nodeEnv === 'test' ? 1000 : 800,
       standardHeaders: true,
       legacyHeaders: false,
     })
@@ -60,14 +73,26 @@ export function createApp(db: AppDatabase): Express {
   app.use(cookieParser());
 
   app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', service: 'quickcart-api', env: config.nodeEnv });
+    res.json({
+      status: 'ok',
+      service: 'quickcart-api',
+      env: config.nodeEnv,
+      realtime: {
+        transport: 'SSE',
+        clients: broker.getStats(),
+        simulatorRunning: simulator.isRunning(),
+      },
+    });
   });
 
   app.use('/api/auth', createAuthRouter(db));
   app.use('/api', createCatalogRouter(db));
-  app.use('/api/orders', createOrdersRouter(db));
-  app.use('/api/call-orders', createCallOrdersRouter(db));
-  app.use('/api/admin', createAdminRouter(db));
+  app.use('/api/realtime', createRealtimeRouter(broker));
+  app.use('/api/addresses', createAddressesRouter(db));
+  app.use('/api/payments', createPaymentsRouter(db));
+  app.use('/api/orders', createOrdersRouter(db, broker));
+  app.use('/api/call-orders', createCallOrdersRouter(db, broker));
+  app.use('/api/admin', createAdminRouter(db, broker, simulator));
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'API route not found.' });
@@ -93,5 +118,9 @@ export function createApp(db: AppDatabase): Express {
     });
   }
 
-  return app;
+  return { app, broker, simulator };
+}
+
+export function createApp(db: AppDatabase): Express {
+  return createAppWithRealtime(db).app;
 }

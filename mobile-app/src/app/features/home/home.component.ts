@@ -1,7 +1,7 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnInit, computed, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import type { Shop } from '../../core/models/quickcart.models';
+import type { Product, Shop } from '../../core/models/quickcart.models';
 import { CartService } from '../../core/services/cart.service';
 import { StorefrontService } from '../../core/services/storefront.service';
 import { CheckoutTrackerPanelComponent } from './checkout-tracker-panel.component';
@@ -11,16 +11,38 @@ import { CheckoutTrackerPanelComponent } from './checkout-tracker-panel.componen
   standalone: true,
   imports: [CommonModule, FormsModule, CheckoutTrackerPanelComponent],
   template: `
-    <div class="mx-auto max-w-2xl bg-slate-50 pb-24">
+    <div class="mx-auto max-w-2xl bg-slate-50 pb-28">
       @if (store.activeMobileTab() === 'home') {
         <div class="p-3 space-y-3">
-          <!-- Mobile Hero Banner -->
-          <div class="flex items-center justify-between rounded-2xl bg-gradient-to-r from-teal-700 to-emerald-700 p-3.5 text-white shadow-sm">
+          <!-- Floating Live Active Order Strip -->
+          @if (ongoingOrder(); as liveOrd) {
+            <button
+              type="button"
+              (click)="store.activeMobileTab.set('track')"
+              class="flex w-full items-center justify-between rounded-2xl bg-slate-900 px-3 py-2.5 text-left text-white shadow"
+            >
+              <div class="flex items-center gap-2.5">
+                <span class="animate-pulse text-base">🛵</span>
+                <div>
+                  <p class="text-xs font-extrabold">
+                    {{ liveOrd.orderNumber }} • Arriving in {{ liveOrd.etaMins }} mins
+                  </p>
+                  <p class="text-[10px] text-slate-300">
+                    Rider {{ liveOrd.riderName }} • Handover PIN {{ liveOrd.deliveryOtp || '4821' }}
+                  </p>
+                </div>
+              </div>
+              <span class="text-xs font-extrabold text-amber-400">Live Map →</span>
+            </button>
+          }
+
+          <!-- Mobile Zepto / Blinkit Hero Banner -->
+          <div class="flex items-center justify-between rounded-2xl bg-gradient-to-r from-purple-700 via-indigo-700 to-teal-700 p-3.5 text-white shadow-sm">
             <div>
-              <p class="text-xs font-bold">
-                Door Delivery in {{ store.selectedArea()?.deliveryEtaMins || 12 }} Mins
+              <p class="text-xs font-extrabold">
+                ⚡ Door Delivery in {{ store.selectedArea()?.deliveryEtaMins || 10 }} Mins
               </p>
-              <p class="text-[11px] text-teal-100">Vegetables, Daily Needs • COD & UPI</p>
+              <p class="text-[11px] text-indigo-100">Use QUICK50 • Express or Scheduled Slot</p>
             </div>
             <button
               type="button"
@@ -65,6 +87,16 @@ import { CheckoutTrackerPanelComponent } from './checkout-tracker-panel.componen
             </select>
             <button
               type="button"
+              (click)="toggleBestseller()"
+              class="shrink-0 rounded-full border px-3 py-1 text-[11px] font-semibold"
+              [class.border-teal-700]="store.bestsellerOnly()"
+              [class.bg-teal-50]="store.bestsellerOnly()"
+              [class.bg-white]="!store.bestsellerOnly()"
+            >
+              🔥 Bestsellers
+            </button>
+            <button
+              type="button"
               (click)="toggleUnder50()"
               class="shrink-0 rounded-full border px-3 py-1 text-[11px] font-semibold"
               [class.border-teal-700]="store.under50()"
@@ -100,13 +132,28 @@ import { CheckoutTrackerPanelComponent } from './checkout-tracker-panel.componen
             @for (product of store.products(); track product.id) {
               <article class="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-2.5 shadow-sm">
                 <div>
-                  <div class="relative mb-2 flex h-28 items-center justify-center rounded-xl bg-white border border-slate-100">
+                  <div
+                    (click)="store.openProductDetail(product)"
+                    class="relative mb-2 flex h-28 cursor-pointer items-center justify-center rounded-xl bg-slate-50 border border-slate-100"
+                  >
                     <img [src]="product.imageUrl" [alt]="product.name" class="h-full w-full object-contain p-1.5" />
-                    <span class="absolute right-1.5 top-1.5 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
-                      {{ product.deliveryEtaMins }}m
+                    @if (discountPct(product) > 0) {
+                      <span class="absolute left-1.5 top-1.5 rounded bg-indigo-600 px-1.5 py-0.5 text-[9px] font-extrabold text-white">
+                        {{ discountPct(product) }}% OFF
+                      </span>
+                    }
+                    <span class="absolute right-1.5 top-1.5 rounded-full bg-white/95 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 shadow-sm">
+                      ⚡ {{ product.deliveryEtaMins }}m
                     </span>
+                    @if (product.stockQty <= 0) {
+                      <span class="absolute inset-0 flex items-center justify-center rounded-xl bg-white/80 text-[10px] font-extrabold text-slate-700">
+                        Out of Stock
+                      </span>
+                    }
                   </div>
-                  <h3 class="text-xs font-bold text-slate-900 leading-tight">{{ product.name }}</h3>
+                  <h3 (click)="store.openProductDetail(product)" class="text-xs font-bold text-slate-900 leading-tight">
+                    {{ product.name }}
+                  </h3>
                   <p class="text-[11px] text-slate-500">{{ product.unitLabel }} • {{ product.shopName }}</p>
                 </div>
 
@@ -117,13 +164,15 @@ import { CheckoutTrackerPanelComponent } from './checkout-tracker-panel.componen
                       <span class="ml-1 text-[10px] text-slate-400 line-through">₹{{ product.mrp }}</span>
                     }
                   </div>
-                  @if (cart.getQuantity(product.id) === 0) {
+                  @if (product.stockQty <= 0) {
+                    <span class="text-[10px] font-bold text-slate-400">OOS</span>
+                  } @else if (cart.getQuantity(product.id) === 0) {
                     <button
                       type="button"
                       (click)="cart.addProduct(product)"
-                      class="rounded-lg bg-teal-700 px-2.5 py-1 text-[11px] font-bold text-white"
+                      class="rounded-lg border border-teal-700 bg-teal-50 px-2.5 py-1 text-[11px] font-extrabold text-teal-800"
                     >
-                      + ADD
+                      ADD
                     </button>
                   } @else {
                     <div class="flex items-center gap-1.5 rounded-lg bg-teal-700 px-2 py-0.5 text-[11px] font-bold text-white">
@@ -140,7 +189,7 @@ import { CheckoutTrackerPanelComponent } from './checkout-tracker-panel.componen
       } @else if (store.activeMobileTab() === 'shops') {
         <div class="p-3 space-y-2.5">
           <h2 class="text-sm font-bold text-slate-900">
-            Local Shops in {{ store.selectedArea()?.name }}
+            Local Dark Stores in {{ store.selectedArea()?.name }}
           </h2>
           @for (shop of store.shops(); track shop.id) {
             <div
@@ -157,7 +206,7 @@ import { CheckoutTrackerPanelComponent } from './checkout-tracker-panel.componen
                 </div>
                 <p class="text-xs text-slate-500">{{ shop.category }}</p>
                 <p class="mt-0.5 text-[11px] font-semibold text-teal-700">
-                  {{ shop.deliveryEtaMins }} mins • {{ shop.distanceKm }} km • COD & UPI
+                  ⚡ {{ shop.deliveryEtaMins }} mins • {{ shop.distanceKm }} km • COD & UPI
                 </p>
               </div>
             </div>
@@ -178,6 +227,25 @@ import { CheckoutTrackerPanelComponent } from './checkout-tracker-panel.componen
             [showTrackerSection]="false"
             orderSource="MOBILE"
           ></app-checkout-tracker-panel>
+        </div>
+      }
+
+      <!-- Floating View Cart Bar -->
+      @if (cart.itemCount() > 0 && store.activeMobileTab() !== 'cart') {
+        <div class="fixed bottom-14 inset-x-0 z-30 mx-auto max-w-2xl px-3">
+          <button
+            type="button"
+            (click)="store.activeMobileTab.set('cart')"
+            class="flex w-full items-center justify-between rounded-2xl bg-teal-700 px-4 py-2.5 text-white shadow-xl"
+          >
+            <div class="text-left">
+              <p class="text-xs font-extrabold">{{ cart.itemCount() }} items • ₹{{ cart.totalAmount() }}</p>
+              <p class="text-[10px] text-teal-100">
+                {{ cart.totalSavings() > 0 ? 'Saving ₹' + cart.totalSavings() + '!' : 'Tap to checkout' }}
+              </p>
+            </div>
+            <span class="text-xs font-extrabold">View Cart →</span>
+          </button>
         </div>
       }
 
@@ -235,19 +303,32 @@ export class HomeComponent implements OnInit {
   readonly store = inject(StorefrontService);
   readonly cart = inject(CartService);
 
+  readonly ongoingOrder = computed(() =>
+    this.store
+      .myOrders()
+      .find((o) => o.orderStatus !== 'DELIVERED' && o.orderStatus !== 'CANCELLED') ?? null
+  );
+
   readonly mobileCategories = [
     { key: 'All Items', label: 'All Items', image: 'assets/products/onions.jpg' },
-    { key: 'Vegetables', label: 'Vegetables', image: 'assets/products/tomatoes.jpg' },
+    { key: 'Vegetables', label: 'Fruits & Veg', image: 'assets/products/tomatoes.jpg' },
     { key: 'Leafy Greens', label: 'Leafy Greens', image: 'assets/products/spinach.jpg' },
-    { key: 'Milk & Dairy', label: 'Milk & Dairy', image: 'assets/products/milk.jpg' },
-    { key: 'Rice & Oil', label: 'Rice & Oil', image: 'assets/products/rice.jpg' },
+    { key: 'Milk & Dairy', label: 'Dairy & Eggs', image: 'assets/products/milk.jpg' },
+    { key: 'Rice & Oil', label: 'Atta & Oil', image: 'assets/products/atta.svg' },
+    { key: 'Snacks & Drinks', label: 'Snacks', image: 'assets/products/colddrink.svg' },
     { key: 'Daily Needs', label: 'Daily Needs', image: 'assets/products/bread.jpg' },
+    { key: 'Home Care', label: 'Home Care', image: 'assets/products/detergent.svg' },
   ];
 
   ngOnInit(): void {
     if (this.store.areas().length === 0) {
       this.store.init();
     }
+  }
+
+  discountPct(p: Product): number {
+    if (p.mrp <= p.sellingPrice) return 0;
+    return Math.round(((p.mrp - p.sellingPrice) / p.mrp) * 100);
   }
 
   selectCategory(cat: string): void {
@@ -264,6 +345,11 @@ export class HomeComponent implements OnInit {
     this.store.selectedShopId.set(shop.id);
     this.store.selectedCategory.set('All Items');
     this.store.activeMobileTab.set('home');
+    this.store.loadCatalog();
+  }
+
+  toggleBestseller(): void {
+    this.store.bestsellerOnly.update((v) => !v);
     this.store.loadCatalog();
   }
 

@@ -1,7 +1,7 @@
 import { CommonModule } from '@angular/common';
-import { Component, OnInit, inject } from '@angular/core';
+import { Component, OnInit, computed, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import type { Shop } from '../../core/models/quickcart.models';
+import type { Product, Shop } from '../../core/models/quickcart.models';
 import { CartService } from '../../core/services/cart.service';
 import { StorefrontService } from '../../core/services/storefront.service';
 import { CheckoutTrackerPanelComponent } from './checkout-tracker-panel.component';
@@ -17,14 +17,42 @@ interface SidebarCategory {
   standalone: true,
   imports: [CommonModule, FormsModule, CheckoutTrackerPanelComponent],
   template: `
-    <!-- DESKTOP 3-COLUMN OPTION 2 WORKSPACE (Hidden when Mobile Preview toggled ON, or on < md screens) -->
+    <!-- DESKTOP 3-COLUMN ZEPTO / BLINKIT / INSTAMART WORKSPACE -->
     @if (!store.mobilePreviewMode()) {
       <div class="hidden md:block mx-auto max-w-[1440px] px-4 py-4">
+        <!-- Floating Instamart-Style Live Active Order Strip -->
+        @if (ongoingOrder(); as liveOrd) {
+          <div class="mb-4 flex items-center justify-between gap-4 rounded-2xl bg-gradient-to-r from-slate-900 via-teal-900 to-emerald-800 px-4 py-2.5 text-white shadow-md">
+            <div class="flex items-center gap-3">
+              <span class="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-400 text-slate-900 text-base animate-pulse">
+                🛵
+              </span>
+              <div>
+                <p class="text-xs font-extrabold">
+                  LIVE ORDER {{ liveOrd.orderNumber }} •
+                  {{ liveOrd.orderStatus === 'OUT_FOR_DELIVERY' ? 'Arriving in ' + liveOrd.etaMins + ' mins' : liveOrd.orderStatus === 'PACKED' ? 'Packed & Ready' : 'Picking Items' }}
+                </p>
+                <p class="text-[11px] text-teal-100">
+                  Rider {{ liveOrd.riderName }} • {{ liveOrd.items.length }} items • Handover PIN: <span class="font-mono font-bold text-amber-300">{{ liveOrd.deliveryOtp || '4821' }}</span>
+                </p>
+              </div>
+            </div>
+            <div class="flex items-center gap-3">
+              <div class="hidden lg:block w-40 h-2 rounded-full bg-white/20 overflow-hidden">
+                <div class="h-full bg-amber-400 transition-all duration-700" [style.width.%]="liveOrd.riderProgress || 25"></div>
+              </div>
+              <span class="rounded-full bg-emerald-500/20 px-2.5 py-1 text-[10px] font-bold text-emerald-200 ring-1 ring-emerald-400/30">
+                ● LIVE SSE
+              </span>
+            </div>
+          </div>
+        }
+
         <div class="grid grid-cols-12 gap-5 items-start">
-          <!-- LEFT CATEGORY SIDEBAR -->
+          <!-- LEFT CATEGORY RAIL -->
           <aside class="col-span-2 sticky top-20 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-sm">
             <p class="px-2.5 pb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              Categories
+              Shop by Aisle
             </p>
             <nav class="space-y-1">
               @for (cat of sidebarCategories; track cat.key) {
@@ -47,11 +75,11 @@ interface SidebarCategory {
               }
             </nav>
 
-            <!-- Call & Order Promo in Left Rail -->
+            <!-- Call & Order Promo -->
             <div class="mt-4 rounded-xl bg-gradient-to-br from-teal-700 to-emerald-700 p-3 text-white">
-              <p class="text-xs font-bold">Need help ordering?</p>
+              <p class="text-xs font-bold">Need phone assistance?</p>
               <p class="mt-0.5 text-[11px] text-teal-100">
-                Call & Order directly on phone with COD!
+                Order via phone call in 2 mins with COD!
               </p>
               <button
                 type="button"
@@ -63,8 +91,65 @@ interface SidebarCategory {
             </div>
           </aside>
 
-          <!-- CENTER CATALOG / SHOPS ZONE -->
+          <!-- CENTER CATALOG & QUICK-COMMERCE SHELVES -->
           <main class="col-span-6 lg:col-span-7 space-y-4">
+            <!-- Hero Banner Strip (Zepto / Blinkit / BigBasket Inspired) -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-3">
+              <div class="lg:col-span-2 rounded-2xl bg-gradient-to-r from-purple-700 via-indigo-700 to-teal-700 p-4 text-white shadow-sm flex items-center justify-between">
+                <div>
+                  <span class="inline-block rounded-full bg-white/20 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider">
+                    {{ store.selectedArea()?.surgeNote || '⚡ Hyperlocal Express' }}
+                  </span>
+                  <h1 class="mt-1.5 text-lg font-extrabold leading-tight">
+                    Groceries in {{ store.selectedArea()?.deliveryEtaMins || 10 }} Mins
+                  </h1>
+                  <p class="mt-0.5 text-xs text-indigo-100">
+                    Use <span class="font-mono font-bold text-amber-300">QUICK50</span> for ₹50 OFF or <span class="font-mono font-bold text-amber-300">FREEDEL</span> for Free Delivery
+                  </p>
+                </div>
+                <div class="hidden sm:flex flex-col items-end gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    (click)="toggleBestseller()"
+                    class="rounded-xl bg-amber-400 px-3 py-1.5 text-xs font-extrabold text-slate-900 hover:bg-amber-300"
+                  >
+                    ⚡ Steal Deals
+                  </button>
+                </div>
+              </div>
+
+              <div class="rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 flex flex-col justify-between">
+                <div>
+                  <p class="text-[10px] font-bold uppercase tracking-wider text-emerald-700">BigBasket-Style Mode</p>
+                  <p class="mt-0.5 text-xs font-extrabold text-slate-900">Express or Scheduled Slot</p>
+                </div>
+                <div class="mt-2 flex gap-1.5">
+                  <button
+                    type="button"
+                    (click)="cart.deliveryMode.set('EXPRESS')"
+                    class="flex-1 rounded-lg py-1.5 text-[11px] font-bold transition"
+                    [class.bg-teal-700]="cart.deliveryMode() === 'EXPRESS'"
+                    [class.text-white]="cart.deliveryMode() === 'EXPRESS'"
+                    [class.bg-white]="cart.deliveryMode() !== 'EXPRESS'"
+                    [class.text-slate-700]="cart.deliveryMode() !== 'EXPRESS'"
+                  >
+                    ⚡ 10m
+                  </button>
+                  <button
+                    type="button"
+                    (click)="cart.deliveryMode.set('SCHEDULED')"
+                    class="flex-1 rounded-lg py-1.5 text-[11px] font-bold transition"
+                    [class.bg-teal-700]="cart.deliveryMode() === 'SCHEDULED'"
+                    [class.text-white]="cart.deliveryMode() === 'SCHEDULED'"
+                    [class.bg-white]="cart.deliveryMode() !== 'SCHEDULED'"
+                    [class.text-slate-700]="cart.deliveryMode() !== 'SCHEDULED'"
+                  >
+                    🕒 Slot
+                  </button>
+                </div>
+              </div>
+            </div>
+
             <!-- Filter Chips Bar -->
             <div class="flex flex-wrap items-center gap-2">
               <select
@@ -73,11 +158,24 @@ interface SidebarCategory {
                 aria-label="Filter by shop"
                 class="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 outline-none focus:border-teal-600"
               >
-                <option [ngValue]="null">Shop: All Shops ({{ store.shops().length }})</option>
+                <option [ngValue]="null">Shop: All ({{ store.shops().length }})</option>
                 @for (shop of store.shops(); track shop.id) {
                   <option [ngValue]="shop.id">{{ shop.name }} ({{ shop.deliveryEtaMins }}m)</option>
                 }
               </select>
+
+              <button
+                type="button"
+                (click)="toggleBestseller()"
+                class="rounded-full border px-3 py-1.5 text-xs font-semibold transition"
+                [class.border-teal-700]="store.bestsellerOnly()"
+                [class.bg-teal-50]="store.bestsellerOnly()"
+                [class.text-teal-800]="store.bestsellerOnly()"
+                [class.border-slate-200]="!store.bestsellerOnly()"
+                [class.bg-white]="!store.bestsellerOnly()"
+              >
+                🔥 Bestsellers
+              </button>
 
               <button
                 type="button"
@@ -88,7 +186,6 @@ interface SidebarCategory {
                 [class.text-teal-800]="store.under50()"
                 [class.border-slate-200]="!store.under50()"
                 [class.bg-white]="!store.under50()"
-                [class.text-slate-700]="!store.under50()"
               >
                 Under ₹50
               </button>
@@ -102,9 +199,8 @@ interface SidebarCategory {
                 [class.text-teal-800]="store.codOnly()"
                 [class.border-slate-200]="!store.codOnly()"
                 [class.bg-white]="!store.codOnly()"
-                [class.text-slate-700]="!store.codOnly()"
               >
-                COD Eligible
+                COD
               </button>
 
               <button
@@ -116,9 +212,8 @@ interface SidebarCategory {
                 [class.text-teal-800]="store.organicOnly()"
                 [class.border-slate-200]="!store.organicOnly()"
                 [class.bg-white]="!store.organicOnly()"
-                [class.text-slate-700]="!store.organicOnly()"
               >
-                Organic
+                🌿 Organic
               </button>
 
               <select
@@ -128,19 +223,21 @@ interface SidebarCategory {
                 class="ml-auto rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 outline-none"
               >
                 <option value="relevance">Sort: Recommended</option>
+                <option value="discount">Highest Discount</option>
                 <option value="price_asc">Price: Low to High</option>
                 <option value="price_desc">Price: High to Low</option>
                 <option value="eta">Fastest Delivery</option>
               </select>
             </div>
 
-            <!-- Nearby Shops Strip when Local Shops or Shop Search active -->
+            <!-- Nearby Partner Dark Stores -->
             @if (store.selectedCategory() === 'Local Shops' || store.searchMode() === 'shops') {
               <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 @for (shop of store.shops(); track shop.id) {
                   <div
                     (click)="browseShop(shop)"
                     class="flex cursor-pointer items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm hover:border-teal-600 transition"
+                    [class.opacity-60]="shop.isOpen === 0"
                   >
                     <img
                       [src]="shop.imageUrl"
@@ -156,7 +253,7 @@ interface SidebarCategory {
                       </div>
                       <p class="text-xs text-slate-500">{{ shop.category }}</p>
                       <p class="mt-1 text-[11px] font-semibold text-teal-700">
-                        {{ shop.deliveryEtaMins }} mins • {{ shop.distanceKm }} km • COD & UPI
+                        {{ shop.isOpen === 0 ? 'Currently Closed' : '⚡ ' + shop.deliveryEtaMins + ' mins • ' + shop.distanceKm + ' km' }}
                       </p>
                     </div>
                   </div>
@@ -164,7 +261,7 @@ interface SidebarCategory {
               </div>
             }
 
-            <!-- 3-Column Product Grid -->
+            <!-- 3-Column Blinkit / Zepto Product Cards -->
             @if (store.loadingCatalog()) {
               <div class="grid grid-cols-2 lg:grid-cols-3 gap-3.5">
                 @for (item of [1, 2, 3, 4, 5, 6]; track item) {
@@ -175,7 +272,7 @@ interface SidebarCategory {
               <div class="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center space-y-2">
                 <p class="text-sm font-bold text-slate-800">No items match your search in {{ store.selectedArea()?.name }}</p>
                 <p class="text-xs text-slate-500">
-                  Try clearing filters, switching search scope to "All", or using Call & Order!
+                  Try clearing filters, or use Call & Order to request items from nearby shops!
                 </p>
                 <button
                   type="button"
@@ -188,24 +285,52 @@ interface SidebarCategory {
             } @else {
               <div class="grid grid-cols-2 lg:grid-cols-3 gap-3.5">
                 @for (product of store.products(); track product.id) {
-                  <article class="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-3 shadow-sm hover:shadow-md transition">
+                  <article
+                    class="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-3 shadow-sm hover:shadow-md transition"
+                    [class.opacity-70]="product.stockQty <= 0"
+                  >
                     <div>
-                      <div class="relative mb-2.5 flex h-36 items-center justify-center overflow-hidden rounded-xl bg-white border border-slate-100">
+                      <div
+                        (click)="store.openProductDetail(product)"
+                        class="relative mb-2.5 flex h-36 cursor-pointer items-center justify-center overflow-hidden rounded-xl bg-slate-50/70 border border-slate-100"
+                      >
                         <img
                           [src]="product.imageUrl"
                           [alt]="product.name"
-                          class="h-full w-full object-contain p-2"
+                          class="h-full w-full object-contain p-2 transition hover:scale-105"
                         />
-                        @if (product.isOrganic) {
+                        @if (discountPct(product) > 0) {
+                          <span class="absolute left-2 top-2 rounded-md bg-indigo-600 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                            {{ discountPct(product) }}% OFF
+                          </span>
+                        } @else if (product.isOrganic) {
                           <span class="absolute left-2 top-2 rounded-full bg-lime-100 px-2 py-0.5 text-[10px] font-bold text-lime-800">
                             Organic
                           </span>
                         }
-                        <span class="absolute right-2 top-2 rounded-full bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
-                          {{ product.deliveryEtaMins }}m
+                        <span class="absolute right-2 top-2 rounded-full bg-white/95 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 shadow-sm">
+                          ⚡ {{ product.deliveryEtaMins }}m
                         </span>
+                        @if (product.stockQty <= 0) {
+                          <div class="absolute inset-0 flex items-center justify-center bg-white/80 backdrop-blur-[1px]">
+                            <span class="rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-white">
+                              Out of Stock
+                            </span>
+                          </div>
+                        } @else if (product.stockQty <= 8) {
+                          <span class="absolute bottom-1.5 left-2 rounded bg-rose-100 px-1.5 py-0.5 text-[9px] font-extrabold text-rose-700">
+                            Only {{ product.stockQty }} left!
+                          </span>
+                        }
                       </div>
-                      <h3 class="text-sm font-bold text-slate-900 leading-snug">{{ product.name }}</h3>
+
+                      <p class="text-[10px] font-semibold text-slate-400 truncate">{{ product.brand || 'Farm Fresh' }}</p>
+                      <h3
+                        (click)="store.openProductDetail(product)"
+                        class="cursor-pointer text-sm font-bold text-slate-900 leading-snug hover:text-teal-700"
+                      >
+                        {{ product.name }}
+                      </h3>
                       <p class="text-xs text-slate-500">{{ product.unitLabel }}</p>
                     </div>
 
@@ -222,16 +347,24 @@ interface SidebarCategory {
                           {{ product.shopName }}
                         </span>
 
-                        @if (cart.getQuantity(product.id) === 0) {
+                        @if (product.stockQty <= 0) {
+                          <button
+                            type="button"
+                            disabled
+                            class="shrink-0 rounded-lg bg-slate-200 px-3 py-1.5 text-xs font-bold text-slate-500 cursor-not-allowed"
+                          >
+                            Sold Out
+                          </button>
+                        } @else if (cart.getQuantity(product.id) === 0) {
                           <button
                             type="button"
                             (click)="cart.addProduct(product)"
-                            class="shrink-0 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-teal-800 transition"
+                            class="shrink-0 rounded-lg border border-teal-700 bg-teal-50 px-3.5 py-1 text-xs font-extrabold text-teal-800 hover:bg-teal-700 hover:text-white transition"
                           >
-                            + ADD
+                            ADD
                           </button>
                         } @else {
-                          <div class="flex items-center gap-2 rounded-lg bg-teal-700 px-2 py-1 text-xs font-bold text-white">
+                          <div class="flex items-center gap-2.5 rounded-lg bg-teal-700 px-2.5 py-1 text-xs font-bold text-white">
                             <button type="button" (click)="cart.decrementProduct(product.id)">−</button>
                             <span>{{ cart.getQuantity(product.id) }}</span>
                             <button type="button" (click)="cart.addProduct(product)">+</button>
@@ -245,7 +378,7 @@ interface SidebarCategory {
             }
           </main>
 
-          <!-- RIGHT PERSISTENT CHECKOUT & LIVE TRACKER PANEL -->
+          <!-- RIGHT PERSISTENT SMART CHECKOUT & LIVE GPS TRACKER -->
           <aside class="col-span-4 lg:col-span-3 sticky top-20">
             <app-checkout-tracker-panel orderSource="WEB"></app-checkout-tracker-panel>
           </aside>
@@ -253,7 +386,7 @@ interface SidebarCategory {
       </div>
     }
 
-    <!-- MOBILE APP EXPERIENCE (Automatic on < md viewports, OR centered phone shell when desktop "Mobile App" toggle is ON) -->
+    <!-- MOBILE APP EXPERIENCE (Responsive < md OR Desktop "Mobile App" toggle) -->
     <div
       [class.md:hidden]="!store.mobilePreviewMode()"
       [class.py-4]="store.mobilePreviewMode()"
@@ -261,7 +394,7 @@ interface SidebarCategory {
       [class.justify-center]="store.mobilePreviewMode()"
     >
       <div
-        class="w-full bg-slate-50 pb-24"
+        class="w-full bg-slate-50 pb-28"
         [class.max-w-[410px]]="store.mobilePreviewMode()"
         [class.rounded-[2rem]]="store.mobilePreviewMode()"
         [class.border-4]="store.mobilePreviewMode()"
@@ -273,11 +406,31 @@ interface SidebarCategory {
       >
         @if (store.activeMobileTab() === 'home') {
           <div class="p-3 space-y-3">
-            <!-- Mobile Quick Action Banner -->
-            <div class="flex items-center justify-between rounded-2xl bg-gradient-to-r from-teal-700 to-emerald-700 p-3 text-white shadow-sm">
+            <!-- Mobile Live Order Pill -->
+            @if (ongoingOrder(); as liveOrd) {
+              <button
+                type="button"
+                (click)="store.activeMobileTab.set('track')"
+                class="flex w-full items-center justify-between rounded-2xl bg-slate-900 px-3 py-2 text-left text-white shadow"
+              >
+                <div class="flex items-center gap-2">
+                  <span class="animate-pulse">🛵</span>
+                  <div>
+                    <p class="text-[11px] font-extrabold">
+                      {{ liveOrd.orderNumber }} • {{ liveOrd.etaMins }}m away
+                    </p>
+                    <p class="text-[10px] text-slate-300">Tap to watch live GPS & PIN {{ liveOrd.deliveryOtp || '4821' }}</p>
+                  </div>
+                </div>
+                <span class="text-xs font-bold text-amber-400">Track →</span>
+              </button>
+            }
+
+            <!-- Mobile Hero Banner -->
+            <div class="flex items-center justify-between rounded-2xl bg-gradient-to-r from-purple-700 via-indigo-700 to-teal-700 p-3 text-white shadow-sm">
               <div>
-                <p class="text-xs font-bold">Fast {{ store.selectedArea()?.deliveryEtaMins || 12 }}-Min Delivery</p>
-                <p class="text-[11px] text-teal-100">COD & UPI • Fresh Vegetables & Daily Needs</p>
+                <p class="text-xs font-extrabold">⚡ Delivery in {{ store.selectedArea()?.deliveryEtaMins || 10 }} Mins</p>
+                <p class="text-[10px] text-indigo-100">Code QUICK50 • Express or Scheduled Slot</p>
               </div>
               <button
                 type="button"
@@ -309,6 +462,16 @@ interface SidebarCategory {
 
             <!-- Mobile Filter Pills -->
             <div class="flex gap-2 overflow-x-auto no-scrollbar">
+              <button
+                type="button"
+                (click)="toggleBestseller()"
+                class="shrink-0 rounded-full border px-3 py-1 text-[11px] font-semibold"
+                [class.border-teal-700]="store.bestsellerOnly()"
+                [class.bg-teal-50]="store.bestsellerOnly()"
+                [class.bg-white]="!store.bestsellerOnly()"
+              >
+                🔥 Bestsellers
+              </button>
               <button
                 type="button"
                 (click)="toggleUnder50()"
@@ -346,21 +509,46 @@ interface SidebarCategory {
               @for (product of store.products(); track product.id) {
                 <article class="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-2.5 shadow-sm">
                   <div>
-                    <div class="mb-2 flex h-24 items-center justify-center rounded-xl bg-white border border-slate-100">
+                    <div
+                      (click)="store.openProductDetail(product)"
+                      class="relative mb-2 flex h-24 cursor-pointer items-center justify-center rounded-xl bg-slate-50 border border-slate-100"
+                    >
                       <img [src]="product.imageUrl" [alt]="product.name" class="h-full w-full object-contain p-1.5" />
+                      @if (discountPct(product) > 0) {
+                        <span class="absolute left-1 top-1 rounded bg-indigo-600 px-1 py-0.5 text-[9px] font-extrabold text-white">
+                          {{ discountPct(product) }}% OFF
+                        </span>
+                      }
+                      @if (product.stockQty <= 0) {
+                        <span class="absolute inset-0 flex items-center justify-center rounded-xl bg-white/80 text-[10px] font-extrabold text-slate-700">
+                          Out of Stock
+                        </span>
+                      }
                     </div>
-                    <h3 class="text-xs font-bold text-slate-900 leading-tight">{{ product.name }}</h3>
+                    <h3
+                      (click)="store.openProductDetail(product)"
+                      class="text-xs font-bold text-slate-900 leading-tight"
+                    >
+                      {{ product.name }}
+                    </h3>
                     <p class="text-[11px] text-slate-500">{{ product.unitLabel }} • {{ product.shopName }}</p>
                   </div>
                   <div class="mt-2 flex items-center justify-between">
-                    <span class="text-sm font-extrabold text-slate-900">₹{{ product.sellingPrice }}</span>
-                    @if (cart.getQuantity(product.id) === 0) {
+                    <div>
+                      <span class="text-sm font-extrabold text-slate-900">₹{{ product.sellingPrice }}</span>
+                      @if (product.mrp > product.sellingPrice) {
+                        <span class="ml-1 text-[10px] text-slate-400 line-through">₹{{ product.mrp }}</span>
+                      }
+                    </div>
+                    @if (product.stockQty <= 0) {
+                      <span class="text-[10px] font-bold text-slate-400">OOS</span>
+                    } @else if (cart.getQuantity(product.id) === 0) {
                       <button
                         type="button"
                         (click)="cart.addProduct(product)"
-                        class="rounded-lg bg-teal-700 px-2.5 py-1 text-[11px] font-bold text-white"
+                        class="rounded-lg border border-teal-700 bg-teal-50 px-2.5 py-1 text-[11px] font-extrabold text-teal-800"
                       >
-                        + ADD
+                        ADD
                       </button>
                     } @else {
                       <div class="flex items-center gap-1.5 rounded-lg bg-teal-700 px-2 py-0.5 text-[11px] font-bold text-white">
@@ -377,7 +565,7 @@ interface SidebarCategory {
         } @else if (store.activeMobileTab() === 'shops') {
           <div class="p-3 space-y-2.5">
             <h2 class="text-sm font-bold text-slate-900">
-              Nearby Shops in {{ store.selectedArea()?.name }}
+              Nearby Dark Stores in {{ store.selectedArea()?.name }}
             </h2>
             @for (shop of store.shops(); track shop.id) {
               <div
@@ -394,7 +582,7 @@ interface SidebarCategory {
                   </div>
                   <p class="text-xs text-slate-500">{{ shop.category }}</p>
                   <p class="mt-0.5 text-[11px] font-semibold text-teal-700">
-                    {{ shop.deliveryEtaMins }} mins • COD & UPI
+                    ⚡ {{ shop.deliveryEtaMins }} mins • {{ shop.distanceKm }} km • COD & UPI
                   </p>
                 </div>
               </div>
@@ -415,6 +603,32 @@ interface SidebarCategory {
               [showTrackerSection]="false"
               orderSource="MOBILE"
             ></app-checkout-tracker-panel>
+          </div>
+        }
+
+        <!-- Floating Blinkit / Zepto View Cart Bar above Bottom Nav -->
+        @if (cart.itemCount() > 0 && store.activeMobileTab() !== 'cart') {
+          <div
+            class="z-30 px-3"
+            [class.fixed]="!store.mobilePreviewMode()"
+            [class.bottom-14]="!store.mobilePreviewMode()"
+            [class.inset-x-0]="true"
+            [class.absolute]="store.mobilePreviewMode()"
+            [class.bottom-14]="store.mobilePreviewMode()"
+          >
+            <button
+              type="button"
+              (click)="store.activeMobileTab.set('cart')"
+              class="flex w-full items-center justify-between rounded-2xl bg-teal-700 px-4 py-2.5 text-white shadow-xl"
+            >
+              <div class="text-left">
+                <p class="text-xs font-extrabold">{{ cart.itemCount() }} items • ₹{{ cart.totalAmount() }}</p>
+                <p class="text-[10px] text-teal-100">
+                  {{ cart.totalSavings() > 0 ? 'Saving ₹' + cart.totalSavings() + '!' : 'Tap to checkout in 10s' }}
+                </p>
+              </div>
+              <span class="text-xs font-extrabold">View Cart →</span>
+            </button>
           </div>
         }
 
@@ -482,13 +696,21 @@ export class HomeComponent implements OnInit {
   readonly store = inject(StorefrontService);
   readonly cart = inject(CartService);
 
+  readonly ongoingOrder = computed(() =>
+    this.store
+      .myOrders()
+      .find((o) => o.orderStatus !== 'DELIVERED' && o.orderStatus !== 'CANCELLED') ?? null
+  );
+
   readonly sidebarCategories: SidebarCategory[] = [
     { key: 'All Items', label: 'All Items', image: 'assets/products/onions.jpg' },
-    { key: 'Vegetables', label: 'Vegetables', image: 'assets/products/tomatoes.jpg' },
+    { key: 'Vegetables', label: 'Fruits & Veg', image: 'assets/products/tomatoes.jpg' },
     { key: 'Leafy Greens', label: 'Leafy Greens', image: 'assets/products/spinach.jpg' },
-    { key: 'Milk & Dairy', label: 'Milk & Dairy', image: 'assets/products/milk.jpg' },
-    { key: 'Rice & Oil', label: 'Rice & Oil', image: 'assets/products/rice.jpg' },
-    { key: 'Daily Needs', label: 'Daily Needs', image: 'assets/products/bread.jpg' },
+    { key: 'Milk & Dairy', label: 'Dairy & Eggs', image: 'assets/products/milk.jpg' },
+    { key: 'Rice & Oil', label: 'Atta, Rice & Oil', image: 'assets/products/atta.svg' },
+    { key: 'Snacks & Drinks', label: 'Snacks & Drinks', image: 'assets/products/colddrink.svg' },
+    { key: 'Daily Needs', label: 'Bakery & Needs', image: 'assets/products/bread.jpg' },
+    { key: 'Home Care', label: 'Home Care', image: 'assets/products/detergent.svg' },
     { key: 'Local Shops', label: 'Local Shops', image: 'assets/shops/veg_mart.svg' },
   ];
 
@@ -496,6 +718,11 @@ export class HomeComponent implements OnInit {
     if (this.store.areas().length === 0) {
       this.store.init();
     }
+  }
+
+  discountPct(p: Product): number {
+    if (p.mrp <= p.sellingPrice) return 0;
+    return Math.round(((p.mrp - p.sellingPrice) / p.mrp) * 100);
   }
 
   selectCategory(cat: string): void {
@@ -520,6 +747,11 @@ export class HomeComponent implements OnInit {
   browseShopMobile(shop: Shop): void {
     this.browseShop(shop);
     this.store.activeMobileTab.set('home');
+  }
+
+  toggleBestseller(): void {
+    this.store.bestsellerOnly.update((v) => !v);
+    this.store.loadCatalog();
   }
 
   toggleUnder50(): void {
@@ -547,6 +779,7 @@ export class HomeComponent implements OnInit {
     this.store.searchMode.set('all');
     this.store.selectedCategory.set('All Items');
     this.store.selectedShopId.set(null);
+    this.store.bestsellerOnly.set(false);
     this.store.under50.set(false);
     this.store.codOnly.set(false);
     this.store.organicOnly.set(false);

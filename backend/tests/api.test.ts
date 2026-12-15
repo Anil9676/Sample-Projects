@@ -1,27 +1,32 @@
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { after, before, describe, it } from 'node:test';
 import request from 'supertest';
-import { createApp } from '../src/app.js';
+import { createAppWithRealtime } from '../src/app.js';
 import { AppDatabase } from '../src/db/database.js';
 import { seedDatabase } from '../src/db/seed.js';
 import { calculateOrderEconomics } from '../src/utils/economics.js';
 
-describe('QuickCart API Security, Catalog, Orders, Call Orders & Profit', () => {
+describe('QuickCart Real-Time API, Coupons, GPS Tracking, Inventory & Profit', () => {
   let db: AppDatabase;
-  let app: ReturnType<typeof createApp>;
+  let runtime: ReturnType<typeof createAppWithRealtime>;
+  let app: ReturnType<typeof createAppWithRealtime>['app'];
 
   before(async () => {
     process.env.NODE_ENV = 'test';
     db = await AppDatabase.create(':memory:');
     await seedDatabase(db);
-    app = createApp(db);
+    runtime = createAppWithRealtime(db);
+    app = runtime.app;
   });
 
   after(() => {
+    runtime.simulator.stop();
+    runtime.broker.closeAll();
     db.close();
   });
 
-  it('calculates server-side profit accurately for COD vs UPI', () => {
+  it('calculates server-side profit accurately for COD, UPI, coupons, scheduled slots & rider tips', () => {
     const cod = calculateOrderEconomics(
       [
         {
@@ -76,6 +81,33 @@ describe('QuickCart API Security, Catalog, Orders, Call Orders & Profit', () => 
     assert.equal(upi.totalAmount, 255);
     assert.equal(upi.gatewayFee, 4.59);
     assert.equal(upi.netProfit, 22.91);
+
+    // Scheduled slot + coupon + rider tip
+    const scheduled = calculateOrderEconomics(
+      [
+        {
+          productId: 1,
+          productName: 'Onions',
+          unitLabel: '1 kg',
+          sellingPrice: 120,
+          mrp: 150,
+          quantity: 1,
+          commissionRate: 0.15,
+        },
+      ],
+      'COD',
+      {
+        deliveryMode: 'SCHEDULED',
+        riderTip: 20,
+        coupon: { code: 'WELCOME25', discountType: 'FLAT', discountValue: 25, minOrderAmount: 99 },
+      }
+    );
+    assert.equal(scheduled.deliveryFee, 0);
+    assert.equal(scheduled.discountAmount, 25);
+    assert.equal(scheduled.riderTip, 20);
+    assert.equal(scheduled.totalAmount, 120); // 120 - 25 + 0 + 5 + 20
+    assert.equal(scheduled.riderPayout, 35); // 15 base + 20 tip
+    assert.equal(scheduled.mrpSavings, 30);
   });
 
   it('registers via mobile + OTP, logs in via email or mobile, and rotates refresh tokens', async () => {
@@ -114,11 +146,25 @@ describe('QuickCart API Security, Catalog, Orders, Call Orders & Profit', () => 
     assert.equal(reuseRes.status, 401);
   });
 
-  it('filters catalog by area, shop name, and item name', async () => {
+  it('filters catalog, suggests typeahead results, detects GPS area, and exposes capabilities', async () => {
+    const configRes = await request(app).get('/api/config/public');
+    assert.equal(configRes.status, 200);
+    assert.equal(configRes.body.realtime.transport, 'SSE');
+    assert.ok(Array.isArray(configRes.body.coupons));
+    assert.ok(configRes.body.coupons.length >= 3);
+
+    const detectRes = await request(app).get('/api/areas/detect?lat=12.978&lng=77.641');
+    assert.equal(detectRes.status, 200);
+    assert.equal(detectRes.body.area.name, 'Indiranagar');
+
     const areasRes = await request(app).get('/api/areas');
     assert.equal(areasRes.status, 200);
     const indiranagar = areasRes.body.areas.find((a: { name: string }) => a.name === 'Indiranagar');
     assert.ok(indiranagar);
+
+    const suggestRes = await request(app).get(`/api/catalog/suggest?areaId=${indiranagar.id}&q=tom`);
+    assert.equal(suggestRes.status, 200);
+    assert.ok(suggestRes.body.products.some((p: { name: string }) => p.name.includes('Tomato')));
 
     const itemSearch = await request(app).get(
       `/api/catalog?areaId=${indiranagar.id}&q=tomato&searchMode=items`
@@ -128,6 +174,7 @@ describe('QuickCart API Security, Catalog, Orders, Call Orders & Profit', () => 
       itemSearch.body.products.some((p: { name: string }) => p.name.includes('Tomato')),
       true
     );
+    assert.ok(Array.isArray(itemSearch.body.slots));
 
     const shopSearch = await request(app).get(
       `/api/catalog?areaId=${indiranagar.id}&q=Dairy%20Hub&searchMode=shops`
@@ -137,7 +184,7 @@ describe('QuickCart API Security, Catalog, Orders, Call Orders & Profit', () => 
     assert.equal(shopSearch.body.shops[0].name, 'Dairy Hub');
   });
 
-  it('places COD order, prevents customer from viewing admin profit, and exposes profit to admin', async () => {
+  it('supports saved addresses, coupon estimate, payment intent, order placement, reorder, and admin live ops', async () => {
     const custLogin = await request(app).post('/api/auth/login').send({
       identifier: 'customer@quickcart.app',
       password: 'User@1234',
@@ -147,8 +194,53 @@ describe('QuickCart API Security, Catalog, Orders, Call Orders & Profit', () => 
 
     const areasRes = await request(app).get('/api/areas');
     const areaId = areasRes.body.areas[0].id;
+
+    // Saved addresses CRUD
+    const addrList = await request(app)
+      .get('/api/addresses')
+      .set('Authorization', `Bearer ${custToken}`);
+    assert.equal(addrList.status, 200);
+    assert.ok(addrList.body.addresses.length >= 1);
+
+    const addrCreate = await request(app)
+      .post('/api/addresses')
+      .set('Authorization', `Bearer ${custToken}`)
+      .send({
+        label: 'Work',
+        addressLine: 'Suite 401, 100 Feet Road, Indiranagar',
+        landmark: 'Near Metro',
+        areaId,
+      });
+    assert.equal(addrCreate.status, 201);
+
     const catRes = await request(app).get(`/api/catalog?areaId=${areaId}`);
     const firstProduct = catRes.body.products[0];
+
+    // Estimate with coupon & tip
+    const estRes = await request(app)
+      .post('/api/orders/estimate')
+      .send({
+        paymentMethod: 'UPI',
+        deliveryMode: 'EXPRESS',
+        couponCode: 'FREEDEL',
+        riderTip: 10,
+        items: [{ productId: firstProduct.id, quantity: 3 }],
+      });
+    assert.equal(estRes.status, 200);
+    assert.equal(estRes.body.deliveryFee, 0);
+    assert.equal(estRes.body.riderTip, 10);
+
+    // Built-in payment intent
+    const payIntentRes = await request(app)
+      .post('/api/payments/create-intent')
+      .set('Authorization', `Bearer ${custToken}`)
+      .send({
+        paymentMethod: 'UPI',
+        deliveryMode: 'EXPRESS',
+        items: [{ productId: firstProduct.id, quantity: 2 }],
+      });
+    assert.equal(payIntentRes.status, 200);
+    assert.ok(payIntentRes.body.intent.intentId);
 
     const orderRes = await request(app)
       .post('/api/orders')
@@ -158,11 +250,31 @@ describe('QuickCart API Security, Catalog, Orders, Call Orders & Profit', () => 
         deliveryAddress: '12th Main Road, Indiranagar',
         contactMobile: '9876543210',
         paymentMethod: 'COD',
+        deliveryMode: 'EXPRESS',
+        deliveryInstructions: 'Leave at door',
+        riderTip: 10,
         items: [{ productId: firstProduct.id, quantity: 2 }],
       });
     assert.equal(orderRes.status, 201);
     assert.equal(orderRes.body.order.paymentMethod, 'COD');
+    assert.equal(orderRes.body.order.riderTip, 10);
+    assert.equal(orderRes.body.order.deliveryInstructions, 'Leave at door');
     assert.equal(orderRes.body.order.netProfit, undefined);
+
+    // Reorder endpoint
+    const reorderRes = await request(app)
+      .post(`/api/orders/${orderRes.body.order.orderNumber}/reorder`)
+      .set('Authorization', `Bearer ${custToken}`);
+    assert.equal(reorderRes.status, 200);
+    assert.equal(reorderRes.body.items.length, 1);
+
+    // Live simulation tick advances order progress
+    runtime.simulator.tickAllActiveOrders();
+    const afterTickRes = await request(app)
+      .get(`/api/orders/${orderRes.body.order.orderNumber}`)
+      .set('Authorization', `Bearer ${custToken}`);
+    assert.equal(afterTickRes.status, 200);
+    assert.ok(afterTickRes.body.order.riderProgress >= 24);
 
     const forbiddenAdmin = await request(app)
       .get('/api/admin/profit-summary')
@@ -192,6 +304,15 @@ describe('QuickCart API Security, Catalog, Orders, Call Orders & Profit', () => 
     assert.equal(profitRes.status, 200);
     assert.ok(profitRes.body.summary.totalOrders >= 3);
     assert.ok(profitRes.body.summary.totalNetProfit > 0);
+    assert.ok(Array.isArray(profitRes.body.riders));
+
+    // Admin live inventory update
+    const invUpdate = await request(app)
+      .patch(`/api/admin/products/${firstProduct.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ stockQty: 44, sellingPrice: 36 });
+    assert.equal(invUpdate.status, 200);
+    assert.equal(invUpdate.body.stockQty, 44);
 
     const queueRes = await request(app)
       .get('/api/admin/call-orders')
@@ -212,5 +333,47 @@ describe('QuickCart API Security, Catalog, Orders, Call Orders & Profit', () => 
     assert.equal(convertRes.status, 201);
     assert.match(convertRes.body.orderNumber, /^QC-/);
     assert.ok(convertRes.body.netProfit > 0);
+  });
+
+  it('streams real-time SSE inventory updates to subscribed catalog clients', async () => {
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const addr = server.address() as { port: number };
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    const adminLogin = await request(app).post('/api/auth/login').send({
+      identifier: '9999988888',
+      password: 'Admin@1234',
+    });
+    const adminToken = adminLogin.body.accessToken;
+
+    const controller = new AbortController();
+    const streamPromise = fetch(`${baseUrl}/api/realtime/catalog-stream?areaId=1`, {
+      signal: controller.signal,
+    });
+
+    const sseRes = await streamPromise;
+    assert.equal(sseRes.status, 200);
+    const reader = sseRes.body!.getReader();
+    const decoder = new TextDecoder();
+
+    // Read initial connected event
+    const firstChunk = await reader.read();
+    const firstText = decoder.decode(firstChunk.value);
+    assert.ok(firstText.includes('event: connected'));
+
+    // Trigger inventory mutation and confirm live SSE push arrives
+    await request(app)
+      .patch('/api/admin/products/1')
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ stockQty: 29 });
+
+    const secondChunk = await reader.read();
+    const secondText = decoder.decode(secondChunk.value);
+    assert.ok(secondText.includes('event: inventory:updated'));
+    assert.ok(secondText.includes('"stockQty":29'));
+
+    controller.abort();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
   });
 });

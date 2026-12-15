@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240">
+  <rect width="240" height="240" fill="#ffffff"/>
+  <ellipse cx="120" cy="196" rx="64" ry="12" fill="#e2e8f0"/>
+  <path d="M72 48 H168 L174 188 H66 Z" fill="#2563eb" stroke="#1d4ed8" stroke-width="3"/>
+  <circle cx="120" cy="116" r="34" fill="#facc15"/>
+  <text x="120" y="121" text-anchor="middle" fill="#1e3a8a" font-family="sans-serif" font-size="16" font-weight="bold">CHIPS</text>
+</svg>
